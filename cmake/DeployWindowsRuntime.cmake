@@ -73,6 +73,9 @@ function(shape_match_deploy_windows_runtime target)
             "-DOBJDUMP=${runtime_inspector}"
             "-DRUNTIME_TOOL=${runtime_tool}"
             "-DWINDEPLOYQT=${deploy_qt}"
+            "-DOPENCV_DIR=${OpenCV_DIR}"
+            "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}"
+            "-DMINGW=${MINGW}"
             -P "${_shape_match_runtime_script}"
         DEPENDS ${target}
         COMMENT "Deploying and checking runtime dependencies for ${target}"

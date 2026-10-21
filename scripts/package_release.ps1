@@ -129,7 +129,7 @@ try {
     # Verify and deploy transitive dependencies, including those of Qt plugins.
     if ($Generator -eq 'MinGW Makefiles') {
         $compilerLine = Get-Content (Join-Path $BuildDir 'CMakeCache.txt') |
-            Where-Object { $_ -match '^CMAKE_CXX_COMPILER:(FILEPATH|STRING)=' } | Select-Object -First 1
+            Where-Object { $_ -match '^CMAKE_CXX_COMPILER:[^=]+=' } | Select-Object -First 1
         if (-not $compilerLine) { throw 'Configured C++ compiler not found in CMakeCache.txt' }
         $compilerDir = Split-Path ($compilerLine -replace '^[^=]*=', '')
         $objdump = Join-Path $compilerDir 'objdump.exe'
@@ -137,9 +137,15 @@ try {
         $searchDirs = @($binDir, $compilerDir, (Join-Path $QtDir 'bin')) +
             @($opencvDlls | ForEach-Object { $_.Directory.FullName } | Select-Object -Unique)
         foreach ($exe in @(Get-ChildItem $binDir -File -Filter '*.exe')) {
-            Invoke-Checked 'cmake' @("-DEXECUTABLE=$($exe.FullName)",
+            $runtimeArgs = @("-DEXECUTABLE=$($exe.FullName)",
                 "-DSEARCH_DIRS=$($searchDirs -join '|')", "-DOBJDUMP=$objdump",
-                '-DRUNTIME_TOOL=objdump', '-P', (Join-Path $repoDir 'cmake\DeployRuntimeDependencies.cmake'))
+                "-DOPENCV_DIR=$opencvConfigDir", "-DCXX_COMPILER=$compiler",
+                '-DMINGW=ON', '-DRUNTIME_TOOL=objdump')
+            if ($qtEnabled -and $exe.Name -eq 'shape_match_qt.exe') {
+                $runtimeArgs += "-DWINDEPLOYQT=$qtDeploy"
+            }
+            $runtimeArgs += @('-P', (Join-Path $repoDir 'cmake\DeployRuntimeDependencies.cmake'))
+            Invoke-Checked 'cmake' $runtimeArgs
         }
     }
 
@@ -153,7 +159,7 @@ try {
         Copy-Item (Join-Path $assertMdDir '*') $stageAssertMd -Recurse -Force
     }
     Set-Content -Path (Join-Path $stage 'RELEASE.txt') -Value @(
-        'edgeMatching release package', "Built from: $repoDir", "Qt client: $qtEnabled"
+        'edgeMatching release package', "Qt client: $qtEnabled"
     ) -Encoding UTF8
 
     if (Test-Path $OutputDir) { Remove-Item $OutputDir -Recurse -Force }

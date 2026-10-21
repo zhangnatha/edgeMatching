@@ -2,7 +2,8 @@
 
 适用于 Windows 10/11，使用原生 PowerShell 和同一套 x64 MinGW-w64。
 提前安装 Git、CMake 3.16+、MinGW-w64、Python 3.6+，确认 `tar.exe`、
-`curl.exe` 可用。Perl 可使用独立 Strawberry Perl，亦可直接使用 Git 自带 Perl（`UI/build_qt5.ps1` 会自动桥接并隔离 `sh.exe`）。MinGW 的 `bin` 放在 PATH 前面，Git/MSYS 的 `usr/bin` 切勿加入全局 PATH。
+`curl.exe` 可用。Perl 可使用 PATH 中的独立 Strawberry Perl，或 Git 自带 Perl（脚本会从 `git.exe` 位置自动查找并桥接，隔离 `sh.exe`）；若 Strawberry Perl 未加入 PATH，可设置 `STRAWBERRY_PERL` 指向其安装目录、`bin` 目录或 `perl.exe`。MinGW 的 `bin` 放在 PATH 前面，Git/MSYS 的 `usr/bin` 切勿加入全局 PATH。
+MinGW-w64 是外部构建前置依赖，仓库脚本不会下载或安装编译器；可安装 MSYS2 x64 MinGW 工具链或等效发行版，并让 `gcc.exe`、`g++.exe`、`mingw32-make.exe` 可从原生 PowerShell 找到。生成的发布包会携带 MinGW 运行库，目标机器无需安装编译工具链。
 以下命令在仓库根目录执行，每一步成功后再继续。
 
 ## 1. 安装第三方库
@@ -15,11 +16,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File UI/build_qt5.ps1 -Toolchain 
 Qt 启用桌面 OpenGL，关闭 EGL/ANGLE；请安装显卡厂商驱动，无需额外安装 EGL 开发库。
 OpenCV、Qt 分别安装到 `3rdparty/opencv`、`3rdparty/qt5`，无需系统 Qt。
 成功后自动清理下载压缩包；OpenCV 同时清理本次临时构建目录，Qt 保留源码和构建缓存。
+Qt 构建缓存按源码、安装目录和编译器身份隔离；移动仓库或切换编译器后脚本会新建对应构建目录，旧缓存保留。OpenCV、Qt 和项目必须使用同一套 x64 工具链；发布包会携带应用运行所需 DLL，目标机器无需安装 Qt 或 MinGW。
 失败时保留文件供排查。两个脚本均支持 `-InstallDir`。
 
 ## 2. 编译
 
 先配置工程：
+
+确保第 1 步已成功安装 Qt，再配置并编译；如果 Qt 配置失败，CMake 会在这里因找不到 `Qt5Config.cmake` 而停止。
 
 ```powershell
 $root = $PWD.Path

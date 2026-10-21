@@ -20,7 +20,29 @@ $CacheDir = [IO.Path]::GetFullPath($CacheDir)
 $InstallDir = [IO.Path]::GetFullPath($InstallDir)
 $archive = Join-Path $CacheDir "qt-everywhere-opensource-src-$version.tar.xz"
 $sourceDir = Join-Path $CacheDir "src-$version"
-$buildDir = Join-Path $CacheDir "build-$version-$($Toolchain.ToLowerInvariant())"
+$compilerIdentity = $Toolchain
+if ($Toolchain -eq 'MinGW') {
+    $cxxCommand = Get-Command 'g++.exe' -ErrorAction SilentlyContinue
+    if ($cxxCommand) {
+        $compilerTarget = & $cxxCommand.Source -dumpmachine
+        $compilerVersion = & $cxxCommand.Source -dumpfullversion -dumpversion
+        $compilerIdentity += "|$($cxxCommand.Source)|$compilerTarget|$compilerVersion"
+    }
+} else {
+    $clCommand = Get-Command 'cl.exe' -ErrorAction SilentlyContinue
+    if ($clCommand) {
+        $compilerIdentity += "|$($clCommand.Source)|$env:VCToolsVersion"
+    }
+}
+# qmake embeds absolute source, build, and install paths in nested Makefiles.
+# Scope each build tree to those paths and the selected compiler so moving the
+# repository or switching compiler installations cannot reuse stale Makefiles.
+$buildIdentity = "$sourceDir|$InstallDir|$compilerIdentity"
+$pathHasher = [Security.Cryptography.SHA256]::Create()
+$buildPathTag = [BitConverter]::ToString($pathHasher.ComputeHash(
+    [Text.Encoding]::UTF8.GetBytes($buildIdentity))).Replace('-', '').Substring(0, 8).ToLowerInvariant()
+$pathHasher.Dispose()
+$buildDir = Join-Path $CacheDir "build-$version-$($Toolchain.ToLowerInvariant())-$buildPathTag"
 
 function Invoke-Checked([string]$File, [string[]]$Arguments) {
     & $File @Arguments
@@ -31,12 +53,20 @@ function Ensure-PerlTool([string]$CacheDirectory, [string]$ToolchainName) {
     if (Get-Command perl.exe -ErrorAction SilentlyContinue) {
         return
     }
-    foreach ($cand in @('C:\Strawberry\perl\bin', 'D:\Strawberry\perl\bin')) {
-        if (Test-Path (Join-Path $cand 'perl.exe')) {
-            $env:PATH = "$cand;$env:PATH"
-            Write-Host "Found Strawberry Perl at $cand; added to PATH."
+    if ($env:STRAWBERRY_PERL) {
+        $strawberryPerl = [IO.Path]::GetFullPath($env:STRAWBERRY_PERL)
+        if ((Test-Path -LiteralPath $strawberryPerl -PathType Leaf) -and
+            [IO.Path]::GetFileName($strawberryPerl) -ieq 'perl.exe') {
+            $strawberryPerl = Split-Path -Parent $strawberryPerl
+        } elseif (Test-Path -LiteralPath (Join-Path $strawberryPerl 'bin\perl.exe')) {
+            $strawberryPerl = Join-Path $strawberryPerl 'bin'
+        }
+        if (Test-Path -LiteralPath (Join-Path $strawberryPerl 'perl.exe')) {
+            $env:PATH = "$strawberryPerl;$env:PATH"
+            Write-Host "Found Strawberry Perl at $strawberryPerl; added to PATH."
             return
         }
+        throw "STRAWBERRY_PERL does not identify a Perl executable or installation: $env:STRAWBERRY_PERL"
     }
     $gitCmd = Get-Command git.exe -ErrorAction SilentlyContinue
     $gitPerlCandidates = @()
@@ -44,11 +74,6 @@ function Ensure-PerlTool([string]$CacheDirectory, [string]$ToolchainName) {
         $gitRoot = Split-Path -Parent (Split-Path -Parent $gitCmd.Source)
         $gitPerlCandidates += (Join-Path $gitRoot 'usr\bin\perl.exe')
     }
-    $gitPerlCandidates += @(
-        'D:\Program Files\Git\usr\bin\perl.exe',
-        'C:\Program Files\Git\usr\bin\perl.exe',
-        'C:\Program Files (x86)\Git\usr\bin\perl.exe'
-    )
     $foundGitPerl = $null
     foreach ($cand in $gitPerlCandidates) {
         if (Test-Path -LiteralPath $cand) {
