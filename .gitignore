@@ -58,6 +58,7 @@ UI/build_cache
 UI/results/*
 !UI/results/.gitkeep
 dist/
+sdk/
 result.json
 result.png
 dataSet_2D
